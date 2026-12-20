@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.10)
+project(pr1)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_executable(pr1oppo pr1oppo.cpp)
+add_executable(pr1_kashubsky pr1_kashubsky.cpp)
