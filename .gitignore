@@ -1,5 +1,47 @@
+# CMake build directories and files
 build/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+*.cbp
+
+# Visual Studio and IDE settings
+.vs/
+.vscode/
+*.user
+*.suo
+*.opensdf
+*.sdf
+*.ipch
+
+# Visual Studio build results
+x64/
+x86/
+Debug/
+Release/
+
+# Compiled programs and intermediate files
 *.exe
+*.out
+*.app
 *.o
 *.obj
-.vs/
+*.lib
+*.dll
+*.so
+*.dylib
+*.pdb
+*.ilk
+*.idb
+*.tlog
+*.log
+
+# Generated API documentation
+docs/
+
+# Temporary files and exchange patches
+*.patch
+*.diff
+*~
