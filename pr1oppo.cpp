@@ -210,8 +210,8 @@ void RunMenu(const std::list<File>& files) {
 }
 
 int main() {
-    SetConsoleOutputCP(1251);
-    SetConsoleCP(1251);
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
 
     try {
         std::list<File> files = LoadFiles("input.txt");
