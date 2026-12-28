@@ -43,4 +43,4 @@ add_executable(file_tests
 target_link_libraries(file_tests PRIVATE file_core GTest::gtest_main)
 
 include(GoogleTest)
-gtest_discover_tests(file_tests)
+add_test(NAME file_tests COMMAND file_tests)
