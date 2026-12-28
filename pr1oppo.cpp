@@ -186,7 +186,12 @@ void ProcessChoice(int choice, const std::list<File>& files) {
         case 2: {
             int y, m, d;
             std::cout << "Введите дату (ГГГГ ММ ДД): ";
-            std::cin >> y >> m >> d;
+            if (!(std::cin >> y >> m >> d)) {
+                std::cin.clear();
+                std::cin.ignore(1000, '\n');
+                std::cout << "Неверный формат даты.\n";
+                break;
+            }
             std::cin.ignore(1000, '\n');
             FilterByDate(files, y, m, d);
             break;
@@ -203,7 +208,10 @@ void RunMenu(const std::list<File>& files) {
     int choice = -1;
     while (choice != 0) {
         ShowMenu();
-        std::cin >> choice;
+        if (!(std::cin >> choice)) {
+            std::cin.clear();
+            choice = -1;
+        }
         std::cin.ignore(1000, '\n');
         ProcessChoice(choice, files);
     }
