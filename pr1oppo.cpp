@@ -1,160 +1,22 @@
-#include <chrono>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <list>
-#include <regex>
+#include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
+
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
-class File {
-private:
-    std::string name;
-    int year, month, day;
-    long long size;
+#include "file_repository.h"
+#include "file_service.h"
 
-public:
-    File(const std::string& name, int year, int month, int day, long long size)
-        : name(name), year(year), month(month), day(day), size(size) {}
+namespace {
 
-    int GetYear() const { return year; }
-    int GetMonth() const { return month; }
-    int GetDay() const { return day; }
-
-    bool HasDate() const { return year != 0; }
-
-    void print(std::ostream& out) const {
-        if (name.empty()) {
-            out << "неправильно указано название";
-        } else {
-            out << "Название файла: " << name;
-        }
-        out << ", ";
-        if (year == 0) {
-            out << "неправильно указана дата";
-        } else {
-            out << "Дата создания: " << std::setfill('0') << std::setw(2) << day << "."
-                << std::setw(2) << month << "." << std::setw(4) << year;
-        }
-        out << ", ";
-        if (size < 0) {
-            out << "неправильно указан размер";
-        } else {
-            out << "Размер: " << size << " байт";
-        }
-        out << std::endl;
-    }
-};
-
-bool RegSearch(std::string& text, const std::regex& re, std::vector<std::string>& groups) {
-    std::smatch match;
-    if (!std::regex_search(text, match, re)) {
-        return false;
-    }
-    groups.clear();
-    for (size_t i = 1; i < match.size(); ++i) {
-        groups.push_back(match[i].str());
-    }
-    text.erase(match.position(0), match.length(0));
-    return true;
-}
-
-std::list<File> LoadFiles(const std::string& filename) {
-    namespace ch = std::chrono;
-
-    std::ifstream fin(filename);
-    if (!fin) {
-        throw std::runtime_error("Не удалось открыть файл: " + filename);
-    }
-
-    const std::regex nameRe(R"re("([^"]+\.[A-Za-z0-9]+)")re");
-    const std::regex dateRe(R"re(([0-9]{4})[./-]([0-9]{1,2})[./-]([0-9]{1,2}))re");
-    const std::regex sizeRe(R"re((?:^|\s)([0-9]{1,18})(?:\s|$))re");
-
-    std::list<File> files;
-    std::string line;
-    int lineNumber = 0;
-
-    while (std::getline(fin, line)) {
-        ++lineNumber;
-        if (line.empty()) continue;
-
-        std::string name;
-        int y = 0, m = 0, d = 0;
-        long long size = -1;
-        std::vector<std::string> parts;
-
-        if (RegSearch(line, nameRe, parts)) {
-            name = parts[0];
-        } else {
-            std::cout << "Строка " << lineNumber << ": не найдено имя" << std::endl;
-        }
-
-        if (RegSearch(line, dateRe, parts)) {
-            y = std::stoi(parts[0]);
-            m = std::stoi(parts[1]);
-            d = std::stoi(parts[2]);
-
-            if (!ch::year_month_day{
-                    ch::year{y},
-                    ch::month{static_cast<unsigned>(m)},
-                    ch::day{static_cast<unsigned>(d)}}.ok()) {
-                y = m = d = 0;
-                std::cout << "Строка " << lineNumber
-                          << ": такой даты не существует" << std::endl;
-            }
-        } else {
-            std::cout << "Строка " << lineNumber
-                      << ": неверный формат даты" << std::endl;
-        }
-
-        if (RegSearch(line, sizeRe, parts)) {
-            size = std::stoll(parts[0]);
-        } else {
-            std::cout << "Строка " << lineNumber
-                      << ": не найден размер" << std::endl;
-        }
-
-        if (name.empty() && y == 0 && size < 0) {
-            continue;
-        }
-        files.emplace_back(name, y, m, d, size);
-    }
-
-    return files;
-}
-
-void PrintFiles(const std::list<File>& files, std::ostream& out) {
-    for (const File& file : files) {
-        file.print(out);
-    }
-}
-
-void FilterByDate(const std::list<File>& files, int y, int m, int d) {
-    namespace ch = std::chrono;
-
-    if (!ch::year_month_day{
-            ch::year{y},
-            ch::month{static_cast<unsigned>(m)},
-            ch::day{static_cast<unsigned>(d)}}.ok()) {
-        std::cout << "Указанной даты не существует.\n";
-        return;
-    }
-
-    bool found = false;
-    for (const File& file : files) {
-        if (file.GetYear() == y && file.GetMonth() == m && file.GetDay() == d) {
-            file.print(std::cout);
-            found = true;
-        }
-    }
-
-    if (!found) {
-        std::cout << "Файлы за " << std::setfill('0') << std::setw(2) << d << "."
-                  << std::setw(2) << m << "." << y << " не найдены.\n";
-    }
-}
+const char* const kInputFile = "input.txt";
+const char* const kOutputFile = "input1.txt";
 
 void ShowMenu() {
     std::cout << "\n========== МЕНЮ ==========\n"
@@ -165,70 +27,113 @@ void ShowMenu() {
               << "Выберите пункт: ";
 }
 
-void SaveToFile(const std::list<File>& files, const std::string& filename) {
+void PrintRecords(const std::vector<FileRecord>& records, std::ostream& out) {
+    for (const FileRecord& record : records) {
+        record.Print(out);
+    }
+}
+
+void PrintErrors(const std::vector<LineError>& errors) {
+    for (const LineError& error : errors) {
+        std::cout << "Строка " << error.lineNumber << ": " << error.message
+                  << std::endl;
+    }
+}
+
+void SaveToFile(const std::vector<FileRecord>& records,
+                const std::string& filename) {
     std::ofstream fout(filename);
     if (!fout) {
         std::cout << "Не удалось открыть файл для записи.\n";
         return;
     }
-    fout << "файлов прочитано: " << files.size() << "\n";
-    PrintFiles(files, fout);
+    fout << "файлов прочитано: " << records.size() << "\n";
+    PrintRecords(records, fout);
     std::cout << "Данные сохранены в " << filename << "\n";
 }
 
-void ProcessChoice(int choice, const std::list<File>& files) {
-    switch (choice) {
-        case 1: {
-            std::cout << "\nфайлов прочитано: " << files.size() << "\n";
-            PrintFiles(files, std::cout);
-            break;
+std::optional<int> ParseInt(const std::string& text) {
+    std::istringstream stream(text);
+    int value;
+    if (stream >> value && (stream >> std::ws).eof()) {
+        return value;
+    }
+    return std::nullopt;
+}
+
+void FilterByDate(const FileService& service) {
+    std::cout << "Введите дату (ГГГГ ММ ДД): ";
+    std::string line;
+    if (!std::getline(std::cin, line)) {
+        return;
+    }
+    std::istringstream stream(line);
+    int year, month, day;
+    if (!(stream >> year >> month >> day) || !(stream >> std::ws).eof()) {
+        std::cout << "Неверный формат даты.\n";
+        return;
+    }
+
+    const std::vector<FileRecord> found = service.FilterByDate(year, month, day);
+    if (found.empty()) {
+        std::cout << "Файлы за " << std::setfill('0') << std::setw(2) << day
+                  << "." << std::setw(2) << month << "." << year
+                  << " не найдены.\n"
+                  << std::setfill(' ');
+        return;
+    }
+    PrintRecords(found, std::cout);
+}
+
+void RunMenu(const FileService& service) {
+    std::string line;
+    while (true) {
+        ShowMenu();
+        if (!std::getline(std::cin, line)) {
+            return;
         }
-        case 2: {
-            int y, m, d;
-            std::cout << "Введите дату (ГГГГ ММ ДД): ";
-            if (!(std::cin >> y >> m >> d)) {
-                std::cin.clear();
-                std::cin.ignore(1000, '\n');
-                std::cout << "Неверный формат даты.\n";
-                break;
-            }
-            std::cin.ignore(1000, '\n');
-            FilterByDate(files, y, m, d);
-            break;
-        }
-        case 0:
-            std::cout << "До свидания!\n";
-            break;
-        default:
+        const std::optional<int> choice = ParseInt(line);
+        if (!choice) {
             std::cout << "Неверный выбор. Попробуйте снова.\n";
+            continue;
+        }
+        switch (*choice) {
+            case 1:
+                std::cout << "\nфайлов прочитано: " << service.All().size()
+                          << "\n";
+                PrintRecords(service.All(), std::cout);
+                break;
+            case 2:
+                FilterByDate(service);
+                break;
+            case 0:
+                std::cout << "До свидания!\n";
+                return;
+            default:
+                std::cout << "Неверный выбор. Попробуйте снова.\n";
+        }
     }
 }
 
-void RunMenu(const std::list<File>& files) {
-    int choice = -1;
-    while (choice != 0) {
-        ShowMenu();
-        if (!(std::cin >> choice)) {
-            std::cin.clear();
-            choice = -1;
-        }
-        std::cin.ignore(1000, '\n');
-        ProcessChoice(choice, files);
-    }
-}
+}  // namespace
 
 int main() {
+#ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
+#endif
 
     try {
-        std::list<File> files = LoadFiles("input.txt");
-        SaveToFile(files, "input1.txt");
-        RunMenu(files);
+        FileRepository repository(kInputFile);
+        const LoadResult loaded = repository.Load();
+        PrintErrors(loaded.errors);
+
+        FileService service(loaded.records);
+        SaveToFile(service.All(), kOutputFile);
+        RunMenu(service);
     } catch (const std::exception& e) {
         std::cerr << "Ошибка: " << e.what() << "\n";
         return 1;
     }
-
     return 0;
 }
